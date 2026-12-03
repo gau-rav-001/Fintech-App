@@ -126,11 +126,81 @@ Fintech/
 
 ---
 
+## Deploy to Railway
+
+Use the existing [SmartFinance Railway project](https://railway.com/project/bcdef345-a275-4486-a875-3409fccaeb1f) and its [public HTTPS domain](https://smartfinance-production-7a5f2744.up.railway.app). Both application services deploy from `main` in `gau-rav-001/Fintech-App`. Each service detects the Dockerfile in its root directory.
+
+| Railway service | Root or image | Network and storage | Deploy health check |
+|---|---|---|---|
+| `SmartFinance` | `/` and `Dockerfile` | Existing public domain, target port `8080`. Nginx serves the React SPA and proxies `/api` on the same origin. | `/api/ready` |
+| `backend` | `/backend` and `backend/Dockerfile` | Private port `5000`. Express listens on IPv4 and IPv6. | `/ready` |
+| `Postgres` | Railway PostgreSQL template | Private port `5432`, volume at `/var/lib/postgresql/data`. | Managed by the template |
+| `Redis` | Railway Redis template | Private port `6379`, password authentication, volume at `/data` for OTP storage and JWT revocations. | Managed by the template |
+
+### Configure services and variables
+
+1. Open the production environment. Reuse the `SmartFinance` service that owns the domain. Add `backend`, `Postgres` and `Redis` only if they are missing. Keep the backend and data services on the private network. If a data template creates a public TCP proxy, remove it from the new template service before connecting the app. Review any existing database backups before changing its storage configuration.
+2. Connect `backend` to the same repository and branch as `SmartFinance`. Use the roots and health checks in the table with a 300-second health check timeout. Keep the Dockerfile start commands. Set the existing frontend domain's target port to `8080` in Networking.
+3. Set these variables on the `SmartFinance` frontend service. Both browser API clients default to same-origin `/api`. Leave `VITE_API_URL` unset for this deployment.
+
+   ```dotenv
+   PORT=8080
+   BACKEND_HOST=${{backend.RAILWAY_PRIVATE_DOMAIN}}
+   BACKEND_PORT=${{backend.PORT}}
+   TRUST_RAILWAY_EDGE=true
+   ```
+
+   `TRUST_RAILWAY_EDGE` enables forwarding of the client address supplied by Railway's public ingress. Docker Compose uses its explicit `backend` service hostname and leaves Railway ingress header handling off.
+
+4. Set these variables on `backend`.
+
+   ```dotenv
+   NODE_ENV=production
+   PORT=5000
+   CLIENT_URL=https://smartfinance-production-7a5f2744.up.railway.app
+   COOKIE_SECURE=true
+   COOKIE_SAME_SITE=lax
+   TRUST_PRIVATE_FRONTEND=true
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   REDIS_URL=${{Redis.REDIS_URL}}
+   EMAIL_MODE=real
+   ```
+
+   Omit `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` when using `DATABASE_URL`. `TRUST_PRIVATE_FRONTEND` assumes `backend` has no public ingress. For a database outside Railway's private network, configure certificate-validated TLS with `DB_SSL=true` and the appropriate trust chain.
+
+5. Add `JWT_SECRET`, `RESEND_API_KEY` and `EMAIL_FROM` directly in the Railway backend's Variables tab. Generate a cryptographically random JWT secret of at least 32 bytes for a new service and preserve it across deployments. Set `EMAIL_FROM` to an address on your verified Resend sending domain and use an API key authorized to send from it. The app uses the Resend HTTPS API. For Railway plans with outbound SMTP, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASS` and `EMAIL_FROM` can be used in place of Resend. Keep credentials in Railway rather than in GitHub, Docker build arguments or any `VITE_*` variables. [Railway email delivery](https://docs.railway.com/networking/outbound-networking#email-delivery)
+6. For Google sign-in, configure `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_CALLBACK_URL` on the backend and register `https://smartfinance-production-7a5f2744.up.railway.app/api/auth/google/callback` as the authorized redirect URI in Google Cloud. For admin access, set `ADMIN_ALLOWED_EMAILS` and provision an approved administrator with `npm run db:seed` using the private `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` and `SEED_ADMIN_NAME` inputs. Remove the bootstrap password afterward. For hosted AI features, set `AI_PROVIDER` and the corresponding provider key in Railway. See [backend environment example](backend/.env.example) and [AI configuration](backend/ai/README.md).
+
+### Deploy and verify
+
+1. Deploy the data services before the backend. The backend Docker command applies the versioned PostgreSQL migrations transactionally before opening its listener. A PostgreSQL advisory lock prevents concurrent migration runs. Keep the PostgreSQL and Redis volumes attached across deploys and use Railway volume backups before changes that affect existing data.
+2. Deploy the `backend` and `SmartFinance` services from the same `main` commit. In Railway's backend deployment logs, check for successful API startup. In the frontend logs, check that Nginx rendered its template and started. Nginx reads the container's DNS resolvers and resolves the backend at request time.
+3. Verify from outside Railway. The readiness probe checks the PostgreSQL schema and Redis connectivity.
+
+   ```bash
+   BASE=https://smartfinance-production-7a5f2744.up.railway.app
+   curl -fsS "$BASE/"                 # HTML, HTTP 200
+   curl -fsS "$BASE/login"            # SPA deep link, HTTP 200
+   curl -fsS "$BASE/api/health"       # {"status":"ok"}
+   curl -fsS "$BASE/api/ready"        # {"status":"ready"}
+   curl -si "$BASE/api/auth/me"       # HTTP 401 without a session
+   ```
+
+   Use a controlled mailbox to confirm signup or login delivers a real OTP and that verification sets a Secure, HttpOnly session cookie. If readiness fails, inspect the deployment via the Railway dashboard or run `railway logs --service backend` and `railway logs --service SmartFinance` from a linked CLI session.
+
+### Railway Infrastructure as Code
+
+[`.railway/railway.ts`](.railway/railway.ts) records the service configuration for the existing environment. Service secrets remain in Railway. Railway-generated domain assignments and their target ports are configured in Networking. To review configuration drift with an authenticated Railway CLI, run `npm ci --prefix .railway`, link to the existing production environment, and run `railway config plan`. Review the plan for any service, volume, or variable removal before applying it. [Railway Infrastructure as Code](https://docs.railway.com/infrastructure-as-code)
+
+### Local Docker Compose
+
+Copy `.env.example` to `.env` and supply your local database and Redis passwords, a random JWT secret, the HTTPS `CLIENT_URL` used to reach the app, and working mail credentials. `docker compose up --build -d` starts all four services. The frontend binds to `127.0.0.1:3000` by default. For production-mode cookies and callback URLs, use a local TLS proxy at the configured `CLIENT_URL`. For HTTP-only development use Vite and the backend development server below. Compose stores PostgreSQL and Redis data in the `pgdata` and `redisdata` named volumes.
+
 ## 🚀 Getting Started
 
 ### Prerequisites
 
-- Node.js v18 or higher
+- Node.js 22 or higher to match the Docker images
 - PostgreSQL 14 or higher
 - A Google Cloud project (for OAuth — optional)
 - An SMTP email service (Gmail, Resend, etc. — for OTP emails)
@@ -157,13 +227,7 @@ npm run dev
 
 Frontend runs at → **http://localhost:5173**
 
-> The frontend has a built-in mock auth layer (localStorage-based) that works out of the box without running the backend. Demo accounts are seeded automatically on first load.
-
-**Demo credentials (frontend mock):**
-```
-User:  demo@smartfinance.in  /  demo1234
-Configure the administrator allowlist and bootstrap inputs privately as described in [deployment readiness](DEPLOYMENT_READINESS.md).
-```
+Authentication uses the backend API. Vite forwards `/api` to the backend running on port `5000`. The OTP preview is available in development.
 
 ---
 
@@ -199,12 +263,10 @@ GOOGLE_CLIENT_ID=your_google_client_id
 GOOGLE_CLIENT_SECRET=your_google_client_secret
 GOOGLE_CALLBACK_URL=http://localhost:5000/api/auth/google/callback
 
-# Email / OTP (Nodemailer)
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your@gmail.com
-SMTP_PASS=your_app_password
-FROM_EMAIL=SmartFinance <your@gmail.com>
+# Optional real email delivery for local development
+EMAIL_MODE=mock
+EMAIL_FROM=
+RESEND_API_KEY=
 ```
 
 ---
@@ -421,9 +483,9 @@ revoked_tokens     -- JWT revocation list
 | `JWT_SECRET` | Yes | Min 32 character secret |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth |
-| `SMTP_HOST` | Optional | Email server for OTP |
-| `SMTP_USER` | Optional | Email sender address |
-| `SMTP_PASS` | Optional | Email app password |
+| `EMAIL_FROM` | Yes (prod) | Verified sender address |
+| `RESEND_API_KEY` | Yes for Resend | HTTPS email delivery credentials |
+| `EMAIL_HOST`, `EMAIL_USER`, `EMAIL_PASS` | Yes for SMTP | SMTP settings if using SMTP for delivery |
 
 ---
 

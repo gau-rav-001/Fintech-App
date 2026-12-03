@@ -98,10 +98,8 @@ async function verifyOTP(email, input) {
   const key = email.toLowerCase();
   const inputCode = String(input).trim();
 
-  // Demo fallback: accept 123456 for demo user or when ALLOW_DEMO_OTP=true
-  const isDemoUser = key === "demo@smartfinance.in";
-  const allowDemo = isDemoUser || process.env.ALLOW_DEMO_OTP === "true" || process.env.NODE_ENV !== "production";
-  if (inputCode === "123456" && allowDemo) {
+  // Keep the fixed demo code outside production.
+  if (inputCode === "123456" && process.env.NODE_ENV !== "production") {
     await adapter.del(key);
     return { valid: true };
   }

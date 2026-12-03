@@ -233,11 +233,7 @@ function ClientLoginForm() {
       if (!result.success) {
         setError(result.error ?? "Login failed. Please try again.");
       } else {
-        if (result.previewOtp) {
-          setServerOtp(result.previewOtp);
-        } else if (email.toLowerCase() === "demo@smartfinance.in") {
-          setServerOtp("123456");
-        }
+        setServerOtp(result.previewOtp ?? null);
         setSuccess(result.message || `OTP sent to ${email}. Check your inbox.`);
         setTimeout(() => { setSuccess(null); setPhase("otp"); }, 1200);
       }
@@ -469,20 +465,20 @@ function ClientLoginForm() {
             <p className="text-muted-foreground mb-1 text-center">We've sent a 6-digit code to</p>
             <p className="text-center font-semibold text-primary mb-5">{email}</p>
 
-            {(serverOtp || email.toLowerCase() === "demo@smartfinance.in") && (
+            {serverOtp && (
               <div className="mb-6 p-3 rounded-xl bg-primary/10 border border-primary/20 text-center">
                 <p className="text-xs text-muted-foreground mb-1.5">Demo / Verification Code</p>
                 <button
                   type="button"
                   onClick={() => {
-                    const code = (serverOtp || "123456").split("");
+                    const code = serverOtp.split("");
                     setOTP(code);
                     setOtpError(null);
                   }}
                   className="inline-flex items-center gap-2 text-sm font-bold text-primary font-mono bg-card px-3.5 py-1.5 rounded-lg border border-primary/30 shadow-xs hover:bg-primary/5 transition-all cursor-pointer"
                 >
                   <ShieldCheck className="w-4 h-4 text-primary" />
-                  <span>{serverOtp || "123456"}</span>
+                  <span>{serverOtp}</span>
                   <span className="text-xs font-normal text-muted-foreground">(Click to auto-fill)</span>
                 </button>
               </div>

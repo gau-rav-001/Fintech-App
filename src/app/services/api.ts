@@ -88,19 +88,7 @@ export const authAPI = {
   me:     () => apiFetch("/auth/me"),
   logout: () => apiFetch("/auth/logout", { method: "POST" }),
 
-  googleLoginURL: () => {
-    if (
-      BASE === "/api" &&
-      typeof window !== "undefined" &&
-      window.location.hostname !== "localhost" &&
-      !window.location.hostname.includes("127.0.0.1")
-    ) {
-      alert(
-        "⚠️ Configuration Warning:\nVITE_API_URL is not set in Vercel environment variables.\nGoogle OAuth requires the backend URL (e.g. https://<backend>.onrender.com/api)."
-      );
-    }
-    return `${BASE}/auth/google`;
-  },
+  googleLoginURL: () => `${BASE}/auth/google`,
 };
 
 // ── User API ──────────────────────────────────────────────────────────────────

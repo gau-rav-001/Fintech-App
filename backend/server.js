@@ -20,7 +20,13 @@ require("./config/passport");
 let redis;
 if (process.env.REDIS_URL) {
     const Redis = require("ioredis");
-    redis = new Redis(process.env.REDIS_URL, { password: process.env.REDIS_PASSWORD || undefined, enableOfflineQueue: false, maxRetriesPerRequest: 1, commandTimeout: 2500 });
+    redis = new Redis(process.env.REDIS_URL, {
+      family: 0,
+      password: process.env.REDIS_PASSWORD || undefined,
+      enableOfflineQueue: false,
+      maxRetriesPerRequest: 1,
+      commandTimeout: 2500,
+    });
     redis.on("error", () => console.error("Redis unavailable"));
 
     const { setAdapter }         = require("./utils/otp");
@@ -58,6 +64,8 @@ const { errorHandler, notFound } = require("./middleware/errorHandler");
 
 const app    = express();
 if (process.env.TRUSTED_PROXY_IP) app.set("trust proxy", process.env.TRUSTED_PROXY_IP);
+// The Railway backend has no public domain and receives public traffic through Nginx.
+else if (process.env.TRUST_PRIVATE_FRONTEND === "true") app.set("trust proxy", 1);
 const isProd = process.env.NODE_ENV === "production";
 
 // ── Security headers ──────────────────────────────────────────────────────────
@@ -129,8 +137,9 @@ app.use(notFound);
 app.use(errorHandler);
 
 // ── Start ─────────────────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
+const PORT = Number(process.env.PORT || 5000);
+// A dual-stack listener accepts Railway private IPv6 and Docker Compose IPv4.
+app.listen(PORT, "::", () => {
   console.log(`\n🚀 SmartFinance API  →  http://localhost:${PORT}`);
   console.log(`   Mode  : ${process.env.NODE_ENV || "development"}`);
   console.log(`   CORS  : ${allowedOrigin}`);
