@@ -4,7 +4,7 @@ import {
   BarChart3, Users, Video, Newspaper, Play, LogOut, Plus, Trash2, Edit2,
   Shield, Eye, Search, X, CheckCircle, AlertCircle, Save, TrendingUp,
   Activity, Calendar, ExternalLink, ChevronRight, Bell, Settings,
-  ArrowUpRight, Zap, Globe, BookOpen,
+  ArrowUpRight, Zap, Globe, BookOpen, Briefcase, Award, Check, XCircle, CheckCircle2, Clock, Building, Phone, Mail, ArrowRight,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useAdminAuth } from "../auth/AuthContext";
@@ -13,11 +13,12 @@ import {
   getAdminContent, saveAdminContent, getAllFinancialProfiles,
   type Webinar, type NewsUpdate, type VideoResource,
 } from "../data/mockData";
+import { AdvisorsTab } from "../components/AdvisorsTab";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fmt(n: number) {
   if (n >= 10000000) return `₹${(n / 10000000).toFixed(1)}Cr`;
-  if (n >= 100000)   return `₹${(n / 100000).toFixed(0)}L`;
+  if (n >= 100000) return `₹${(n / 100000).toFixed(0)}L`;
   return `₹${n.toLocaleString("en-IN")}`;
 }
 function uid() { return `id_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`; }
@@ -30,7 +31,7 @@ function Spinner() {
   );
 }
 
-type Tab = "overview" | "users" | "webinars" | "news" | "videos";
+type Tab = "overview" | "users" | "advisors" | "webinars" | "news" | "videos";
 
 // ─── Main Admin Portal ────────────────────────────────────────────────────────
 export function AdminPortal() {
@@ -48,14 +49,25 @@ export function AdminPortal() {
 
   function handleLogout() { adminLogout(); navigate("/admin/login", { replace: true }); }
 
-  const [users, setUsers]     = useState<any[]>([]);
-  const profiles              = useMemo(() => getAllFinancialProfiles(), []);
+  const [users, setUsers] = useState<any[]>([]);
+  const [advisorStats, setAdvisorStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0, suspended: 0 });
+  const profiles = useMemo(() => getAllFinancialProfiles(), []);
   const [content, setContent] = useState(() => getAdminContent());
+
+  function fetchAdvisorStats() {
+    adminAPI.getAdvisors({ limit: 1 }).then((res: any) => {
+      if (res.data?.stats) {
+        setAdvisorStats(res.data.stats);
+      }
+    }).catch(() => { });
+  }
 
   useEffect(() => {
     adminAPI.getUsers().then((res: any) => {
       setUsers(res.data?.users ?? []);
     }).catch(() => setUsers([]));
+
+    fetchAdvisorStats();
   }, []);
 
   async function persist(updated: typeof content) {
@@ -67,12 +79,13 @@ export function AdminPortal() {
     showToast("Changes saved successfully.");
   }
 
-  const sideItems: { id: Tab; label: string; icon: React.ReactNode; count?: number }[] = [
-    { id: "overview", label: "Overview",       icon: <BarChart3 className="w-[18px] h-[18px]" /> },
-    { id: "users",    label: "Users",           icon: <Users className="w-[18px] h-[18px]" />,    count: users.length },
-    { id: "webinars", label: "Webinars",        icon: <Video className="w-[18px] h-[18px]" />,    count: content.webinars.length },
-    { id: "news",     label: "News & Updates",  icon: <Newspaper className="w-[18px] h-[18px]" />, count: content.newsUpdates.length },
-    { id: "videos",   label: "Video Library",   icon: <Play className="w-[18px] h-[18px]" />,     count: content.videos.length },
+  const sideItems: { id: Tab; label: string; icon: React.ReactNode; count?: number; countColor?: string }[] = [
+    { id: "overview", label: "Overview", icon: <BarChart3 className="w-[18px] h-[18px]" /> },
+    { id: "users", label: "Users", icon: <Users className="w-[18px] h-[18px]" />, count: users.length },
+    { id: "advisors", label: "Advisor Approvals", icon: <Briefcase className="w-[18px] h-[18px]" />, count: advisorStats.pending, countColor: advisorStats.pending > 0 ? "bg-amber-500 text-white" : undefined },
+    { id: "webinars", label: "Webinars", icon: <Video className="w-[18px] h-[18px]" />, count: content.webinars.length },
+    { id: "news", label: "News & Updates", icon: <Newspaper className="w-[18px] h-[18px]" />, count: content.newsUpdates.length },
+    { id: "videos", label: "Video Library", icon: <Play className="w-[18px] h-[18px]" />, count: content.videos.length },
   ];
 
   const initials = (adminUser?.fullName ?? "A")
@@ -158,10 +171,10 @@ export function AdminPortal() {
                   <>
                     <span className="flex-1 text-left truncate">{item.label}</span>
                     {item.count !== undefined && (
-                      <span className="text-xs px-1.5 py-0.5 rounded-md font-bold"
+                      <span className={`text-xs px-1.5 py-0.5 rounded-md font-bold ${item.countColor ?? ""}`}
                         style={{
-                          background: active ? "rgba(184,233,134,0.2)" : "rgba(255,255,255,0.07)",
-                          color: active ? "#B8E986" : "rgba(255,255,255,0.35)",
+                          background: item.countColor ? undefined : (active ? "rgba(184,233,134,0.2)" : "rgba(255,255,255,0.07)"),
+                          color: item.countColor ? undefined : (active ? "#B8E986" : "rgba(255,255,255,0.35)"),
                         }}>
                         {item.count}
                       </span>
@@ -308,14 +321,45 @@ export function AdminPortal() {
                     </div>
                   </div>
 
+                  {/* Pending Advisor Review Alert Banner */}
+                  {advisorStats.pending > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm shadow-sm"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center text-amber-700 shrink-0">
+                          <Briefcase className="w-5 h-5 text-amber-600" />
+                        </div>
+                        <div>
+                          <p className="font-bold text-amber-900 flex items-center gap-2">
+                            <span>{advisorStats.pending} Advisor Application{advisorStats.pending > 1 ? "s" : ""} Pending Compliance Review</span>
+                            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping inline-block" />
+                          </p>
+                          <p className="text-xs text-amber-700/80">
+                            Certifications (SEBI/AMFI/ARN) are awaiting administrative review to authorize client roster access.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setTab("advisors")}
+                        className="px-4 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        Review Applications <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </motion.div>
+                  )}
+
                   {/* Stat cards */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
                     {[
-                      { label: "Total Users",     value: users.length, sub: "registered accounts", icon: <Users className="w-5 h-5" />,    gradient: "from-[#1A5F3D] to-[#3FAF7D]", accent: "#B8E986" },
+                      { label: "Total Users", value: users.length, sub: "registered accounts", icon: <Users className="w-5 h-5" />, gradient: "from-[#1A5F3D] to-[#3FAF7D]", accent: "#B8E986" },
+                      { label: "Advisors", value: advisorStats.approved, sub: `${advisorStats.pending} pending review`, icon: <Briefcase className="w-5 h-5" />, gradient: "from-emerald-700 to-teal-500", accent: "#a7f3d0", onClick: () => setTab("advisors") },
                       { label: "Active Webinars", value: content.webinars.filter(w => w.status === "upcoming").length, sub: "upcoming sessions", icon: <Video className="w-5 h-5" />, gradient: "from-blue-600 to-blue-400", accent: "#93c5fd" },
-                      { label: "News Articles",   value: content.newsUpdates.length, sub: "published updates", icon: <Newspaper className="w-5 h-5" />, gradient: "from-amber-600 to-amber-400", accent: "#fcd34d" },
+                      { label: "News Articles", value: content.newsUpdates.length, sub: "published updates", icon: <Newspaper className="w-5 h-5" />, gradient: "from-amber-600 to-amber-400", accent: "#fcd34d" },
                       { label: "Video Resources", value: content.videos.length, sub: "in library", icon: <Play className="w-5 h-5" />, gradient: "from-purple-600 to-purple-400", accent: "#c4b5fd" },
-                    ].map((c, i) => (
+                    ].map((c: any, i) => (
                       <motion.div
                         key={i}
                         initial={{ opacity: 0, y: 16 }}
@@ -400,6 +444,7 @@ export function AdminPortal() {
                       </div>
                       <div className="space-y-2">
                         {[
+                          { label: "Review Advisors", tab: "advisors" as Tab, icon: <Briefcase className="w-4 h-4" />, color: "#b45309", bg: "rgba(180,83,9,0.08)" },
                           { label: "Add Webinar", tab: "webinars" as Tab, icon: <Video className="w-4 h-4" />, color: "#1A5F3D", bg: "rgba(26,95,61,0.08)" },
                           { label: "Post News Update", tab: "news" as Tab, icon: <Newspaper className="w-4 h-4" />, color: "#d97706", bg: "rgba(217,119,6,0.08)" },
                           { label: "Add Video", tab: "videos" as Tab, icon: <Play className="w-4 h-4" />, color: "#7c3aed", bg: "rgba(124,58,237,0.08)" },
@@ -423,8 +468,8 @@ export function AdminPortal() {
                         <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Content Summary</p>
                         {[
                           { label: "Webinars", value: content.webinars.length, color: "#1A5F3D" },
-                          { label: "News",     value: content.newsUpdates.length, color: "#d97706" },
-                          { label: "Videos",   value: content.videos.length, color: "#7c3aed" },
+                          { label: "News", value: content.newsUpdates.length, color: "#d97706" },
+                          { label: "Videos", value: content.videos.length, color: "#7c3aed" },
                         ].map(item => (
                           <div key={item.label} className="flex items-center justify-between py-1.5">
                             <span className="text-xs text-gray-500">{item.label}</span>
@@ -446,6 +491,11 @@ export function AdminPortal() {
               {/* ════ USERS ═══════════════════════════════════════════════ */}
               {tab === "users" && (
                 <UsersTab users={users} profiles={profiles} />
+              )}
+
+              {/* ════ ADVISORS ════════════════════════════════════════════ */}
+              {tab === "advisors" && (
+                <AdvisorsTab showToast={showToast} onStatsChange={fetchAdvisorStats} />
               )}
 
               {/* ════ WEBINARS ════════════════════════════════════════════ */}
@@ -516,18 +566,18 @@ function AddButton({ onClick, label }: { onClick: () => void; label: string }) {
 
 // ─── Users Tab ────────────────────────────────────────────────────────────────
 function UsersTab({ users, profiles }: { users: any[]; profiles: Record<string, any> }) {
-  const [search, setSearch]     = useState("");
+  const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const filtered = users.filter(u =>
     (u.fullName ?? "").toLowerCase().includes(search.toLowerCase()) ||
     (u.email ?? "").toLowerCase().includes(search.toLowerCase())
   );
-  const selectedUser    = users.find(u => u.id === selected);
+  const selectedUser = users.find(u => u.id === selected);
   const selectedProfile = selected ? profiles[selected] : null;
 
   function fmt(n: number) {
     if (n >= 10000000) return `₹${(n / 10000000).toFixed(1)}Cr`;
-    if (n >= 100000)   return `₹${(n / 100000).toFixed(0)}L`;
+    if (n >= 100000) return `₹${(n / 100000).toFixed(0)}L`;
     return `₹${n.toLocaleString("en-IN")}`;
   }
 
@@ -652,9 +702,9 @@ function UsersTab({ users, profiles }: { users: any[]; profiles: Record<string, 
                     {/* Financial stats grid */}
                     <div className="grid grid-cols-2 gap-3">
                       {[
-                        { label: "Monthly Income",    value: fmt(selectedProfile.monthlyIncome), color: "#1A5F3D" },
-                        { label: "Monthly Expenses",  value: fmt(selectedProfile.monthlyExpenses), color: "#d97706" },
-                        { label: "Total Assets",      value: fmt(selectedProfile.savingsAccount + selectedProfile.mutualFunds + selectedProfile.stocks + selectedProfile.realEstate + selectedProfile.gold + selectedProfile.ppf), color: "#2563eb" },
+                        { label: "Monthly Income", value: fmt(selectedProfile.monthlyIncome), color: "#1A5F3D" },
+                        { label: "Monthly Expenses", value: fmt(selectedProfile.monthlyExpenses), color: "#d97706" },
+                        { label: "Total Assets", value: fmt(selectedProfile.savingsAccount + selectedProfile.mutualFunds + selectedProfile.stocks + selectedProfile.realEstate + selectedProfile.gold + selectedProfile.ppf), color: "#2563eb" },
                         { label: "Total Liabilities", value: fmt(selectedProfile.homeLoan + selectedProfile.carLoan + selectedProfile.personalLoan + selectedProfile.creditCardDebt), color: "#dc2626" },
                       ].map(item => (
                         <div key={item.label} className="rounded-xl p-3.5"
@@ -668,7 +718,7 @@ function UsersTab({ users, profiles }: { users: any[]; profiles: Record<string, 
                     {/* Insurance */}
                     <div className="grid grid-cols-2 gap-3">
                       {[
-                        { label: "Life Insurance",   value: fmt(selectedProfile.lifeInsuranceCover) },
+                        { label: "Life Insurance", value: fmt(selectedProfile.lifeInsuranceCover) },
                         { label: "Health Insurance", value: fmt(selectedProfile.healthInsuranceCover) },
                       ].map(item => (
                         <div key={item.label} className="rounded-xl p-3.5"
@@ -762,8 +812,8 @@ function FormCard({ title, children, onSave, onCancel }: {
 // ─── Webinars Tab ─────────────────────────────────────────────────────────────
 function WebinarsTab({ webinars, adminId, onSave }: { webinars: Webinar[]; adminId: string; onSave: (w: Webinar[]) => void }) {
   const blank: Omit<Webinar, "id" | "createdBy" | "createdAt"> = { title: "", speaker: "", date: "", time: "", duration: "", description: "", link: "", status: "upcoming" };
-  const [editing, setEditing]   = useState<Webinar | null>(null);
-  const [form, setForm]         = useState(blank);
+  const [editing, setEditing] = useState<Webinar | null>(null);
+  const [form, setForm] = useState(blank);
   const [showForm, setShowForm] = useState(false);
 
   function startNew() { setEditing(null); setForm(blank); setShowForm(true); }
@@ -778,9 +828,9 @@ function WebinarsTab({ webinars, adminId, onSave }: { webinars: Webinar[]; admin
   function del(id: string) { onSave(webinars.filter(w => w.id !== id)); }
 
   const statusStyle: Record<string, { bg: string; color: string; label: string }> = {
-    live:     { bg: "rgba(220,38,38,0.1)",  color: "#dc2626", label: "LIVE" },
-    upcoming: { bg: "rgba(26,95,61,0.08)",  color: "#1A5F3D", label: "UPCOMING" },
-    past:     { bg: "rgba(0,0,0,0.04)",     color: "#9ca3af", label: "PAST" },
+    live: { bg: "rgba(220,38,38,0.1)", color: "#dc2626", label: "LIVE" },
+    upcoming: { bg: "rgba(26,95,61,0.08)", color: "#1A5F3D", label: "UPCOMING" },
+    past: { bg: "rgba(0,0,0,0.04)", color: "#9ca3af", label: "PAST" },
   };
 
   return (
@@ -891,8 +941,8 @@ function WebinarsTab({ webinars, adminId, onSave }: { webinars: Webinar[]; admin
 function NewsTab({ news, adminId, onSave }: { news: NewsUpdate[]; adminId: string; onSave: (n: NewsUpdate[]) => void }) {
   const blank = { title: "", summary: "", category: "general" as NewsUpdate["category"], source: "", urgent: false };
   const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing]   = useState<NewsUpdate | null>(null);
-  const [form, setForm]         = useState(blank);
+  const [editing, setEditing] = useState<NewsUpdate | null>(null);
+  const [form, setForm] = useState(blank);
 
   function startNew() { setEditing(null); setForm(blank); setShowForm(true); }
   function startEdit(n: NewsUpdate) { setEditing(n); setForm({ title: n.title, summary: n.summary, category: n.category, source: n.source, urgent: n.urgent }); setShowForm(true); }
@@ -906,11 +956,11 @@ function NewsTab({ news, adminId, onSave }: { news: NewsUpdate[]; adminId: strin
   function del(id: string) { onSave(news.filter(n => n.id !== id)); }
 
   const catStyle: Record<string, { bg: string; color: string }> = {
-    market:    { bg: "rgba(37,99,235,0.08)",   color: "#2563eb" },
-    tax:       { bg: "rgba(217,119,6,0.08)",   color: "#d97706" },
-    insurance: { bg: "rgba(26,95,61,0.08)",    color: "#1A5F3D" },
-    general:   { bg: "rgba(0,0,0,0.04)",       color: "#6b7280" },
-    planning:  { bg: "rgba(124,58,237,0.08)",  color: "#7c3aed" },
+    market: { bg: "rgba(37,99,235,0.08)", color: "#2563eb" },
+    tax: { bg: "rgba(217,119,6,0.08)", color: "#d97706" },
+    insurance: { bg: "rgba(26,95,61,0.08)", color: "#1A5F3D" },
+    general: { bg: "rgba(0,0,0,0.04)", color: "#6b7280" },
+    planning: { bg: "rgba(124,58,237,0.08)", color: "#7c3aed" },
   };
 
   return (
@@ -1024,8 +1074,8 @@ function NewsTab({ news, adminId, onSave }: { news: NewsUpdate[]; adminId: strin
 function VideosTab({ videos, adminId, onSave }: { videos: VideoResource[]; adminId: string; onSave: (v: VideoResource[]) => void }) {
   const blank = { title: "", youtubeUrl: "", thumbnail: "", description: "", category: "general" as VideoResource["category"] };
   const [showForm, setShowForm] = useState(false);
-  const [editing, setEditing]   = useState<VideoResource | null>(null);
-  const [form, setForm]         = useState(blank);
+  const [editing, setEditing] = useState<VideoResource | null>(null);
+  const [form, setForm] = useState(blank);
 
   function startNew() { setEditing(null); setForm(blank); setShowForm(true); }
   function startEdit(v: VideoResource) { setEditing(v); setForm({ title: v.title, youtubeUrl: v.youtubeUrl, thumbnail: v.thumbnail, description: v.description, category: v.category }); setShowForm(true); }

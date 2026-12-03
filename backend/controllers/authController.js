@@ -1,7 +1,8 @@
 // backend/controllers/authController.js
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
-const User   = require("../models/User");
+const User    = require("../models/User");
+const Advisor = require("../models/Advisor");
 const { signToken, buildPayload, revokeToken } = require("../utils/jwt");
 const { generateOTP, saveOTP, verifyOTP, lockout } = require("../utils/otp");
 const { sendOTPEmail, sendWelcomeEmail, sendPasswordResetEmail } = require("../utils/email");
@@ -23,19 +24,6 @@ function setAuthCookie(res, token, maxAgeMs) {
 function clearAuthCookie(res) {
   res.clearCookie(COOKIE_NAME, { httpOnly: true, path: "/" });
 }
-
-// ── In-memory reset token store ───────────────────────────────────────────────
-// In production swap for a DB table or Redis.
-// Map: token → { email, expiresAt }
-const resetTokens = new Map();
-
-// Purge expired tokens every 5 min
-setInterval(() => {
-  const now = Date.now();
-  for (const [token, data] of resetTokens) {
-    if (now > data.expiresAt) resetTokens.delete(token);
-  }
-}, 5 * 60 * 1000).unref();
 
 // ── POST /api/auth/signup ─────────────────────────────────────────────────────
 const signup = async (req, res) => {
@@ -66,7 +54,7 @@ const login = async (req, res) => {
 
     const user = await User.findByEmailWithPassword(email);
 
-    if (!user || user.provider !== "email") {
+    if (!user || !user.passwordHash) {
       await bcrypt.compare(password, "$2b$12$dummyhashtopreventtimingattack00000000000000000");
       lockout.record(email);
       return fail(res, "Invalid email or password.", 401);
@@ -92,15 +80,10 @@ const login = async (req, res) => {
     const payload = {
       email,
       requiresOTP: true,
-      ...(isDemo || !emailSent || process.env.ALLOW_DEMO_OTP === "true" || process.env.NODE_ENV !== "production"
-        ? { previewOtp: otp }
-        : {}),
     };
     const msg = isDemo
       ? "Demo Account: Use OTP 123456"
-      : emailSent
-      ? "OTP sent to your email."
-      : `Email service unavailable. Use OTP: ${otp}`;
+      : "OTP sent to your email. Please check your inbox.";
     return ok(res, payload, msg);
   } catch (err) {
     console.error("login:", err);
@@ -160,18 +143,43 @@ const resendOTP = async (req, res) => {
 const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
-    const user = await User.findByEmail(email);
+    if (!email) {
+      return fail(res, "Email address is required.", 400);
+    }
+    const normalizedEmail = email.toLowerCase().trim();
+    const isAdvisorRoute = Boolean(req.baseUrl && req.baseUrl.includes("advisor"));
 
-    if (user && user.provider === "email") {
-      // Generate a secure random token
+    let user = null;
+    let advisor = null;
+
+    if (isAdvisorRoute) {
+      advisor = await Advisor.findByEmail(normalizedEmail);
+      if (!advisor) {
+        user = await User.findByEmail(normalizedEmail);
+      }
+    } else {
+      user = await User.findByEmail(normalizedEmail);
+      if (!user) {
+        advisor = await Advisor.findByEmail(normalizedEmail);
+      }
+    }
+
+    if (advisor && (isAdvisorRoute || !user)) {
       const token     = crypto.randomBytes(32).toString("hex");
-      const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-      // Store it (replace existing if any)
-      resetTokens.set(token, { email: email.toLowerCase(), expiresAt });
+      await Advisor.setResetToken(advisor.email, token, expiresAt);
 
       const resetLink = `${process.env.CLIENT_URL}/reset-password?token=${token}`;
-      await sendPasswordResetEmail(email, resetLink, user.fullName);
+      await sendPasswordResetEmail(advisor.email, resetLink, advisor.fullName || "Financial Advisor");
+    } else if (user) {
+      const token     = crypto.randomBytes(32).toString("hex");
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+
+      await User.setResetToken(user.email, token, expiresAt);
+
+      const resetLink = `${process.env.CLIENT_URL}/reset-password?token=${token}`;
+      await sendPasswordResetEmail(user.email, resetLink, user.fullName || "User");
     }
 
     // Always return the same response — don't reveal if email exists
@@ -189,24 +197,23 @@ const resetPassword = async (req, res) => {
 
     if (!token) return fail(res, "Reset token is required.", 400);
 
-    const data = resetTokens.get(token);
-
-    if (!data)                    return fail(res, "Invalid or expired reset link.", 400);
-    if (Date.now() > data.expiresAt) {
-      resetTokens.delete(token);
-      return fail(res, "Reset link has expired. Please request a new one.", 400);
+    const user = await User.findByResetToken(token);
+    if (user) {
+      // Update client password
+      await User.updatePassword(user.id, password);
+      await User.clearResetToken(user.id);
+      return ok(res, { role: "client" }, "Password reset successfully. You can now log in.");
     }
 
-    const user = await User.findByEmail(data.email);
-    if (!user) return fail(res, "Account not found.", 404);
+    const advisor = await Advisor.findByResetToken(token);
+    if (advisor) {
+      // Update advisor password
+      await Advisor.updatePassword(advisor.id, password);
+      await Advisor.clearResetToken(advisor.id);
+      return ok(res, { role: "advisor" }, "Advisor password reset successfully. You can now log in.");
+    }
 
-    // Update password
-    await User.updatePassword(user.id, password);
-
-    // Invalidate the token immediately after use
-    resetTokens.delete(token);
-
-    return ok(res, {}, "Password reset successfully. You can now log in.");
+    return fail(res, "Invalid or expired reset link. Please request a new one.", 400);
   } catch (err) {
     console.error("reset-password:", err);
     return fail(res, "Password reset failed.", 500);

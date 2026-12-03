@@ -174,7 +174,7 @@ async function update(id, fields) {
 async function updatePassword(id, newPassword) {
   const salt = await bcrypt.genSalt(12);
   const hash = await bcrypt.hash(newPassword, salt);
-  await db.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [hash, id]);
+  await db.query(`UPDATE users SET password_hash = $1, is_email_verified = TRUE WHERE id = $2`, [hash, id]);
 }
 
 async function comparePassword(passwordHash, plain) {
@@ -212,6 +212,30 @@ async function findAll({ page = 1, limit = 20, search = "", profileComplete } = 
   };
 }
 
+async function setResetToken(email, token, expiresAt) {
+  await db.query(
+    `UPDATE users SET reset_token = $1, reset_token_expires_at = $2 WHERE LOWER(email) = LOWER($3)`,
+    [token, expiresAt, email]
+  );
+}
+
+async function findByResetToken(token) {
+  if (!token) return null;
+  const { rows } = await db.query(
+    `SELECT * FROM users WHERE reset_token = $1 AND reset_token_expires_at > NOW()`,
+    [token]
+  );
+  if (!rows[0]) return null;
+  return formatUser(rows[0]);
+}
+
+async function clearResetToken(id) {
+  await db.query(
+    `UPDATE users SET reset_token = NULL, reset_token_expires_at = NULL WHERE id = $1`,
+    [id]
+  );
+}
+
 module.exports = {
   findById,
   findByEmail,
@@ -223,4 +247,7 @@ module.exports = {
   comparePassword,
   findAll,
   formatUser,
+  setResetToken,
+  findByResetToken,
+  clearResetToken,
 };

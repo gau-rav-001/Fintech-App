@@ -450,6 +450,8 @@ const logout = async (req, res) => {
   }
 };
 
+const { forgotPassword, resetPassword } = require("./authController");
+
 module.exports = {
   register,
   verifyOTPHandler,
@@ -459,6 +461,8 @@ module.exports = {
   getMe,
   logout,
   clearAdvisorCookie,
+  forgotPassword,
+  resetPassword,
   ADVISOR_COOKIE,
   ADVISOR_COOKIE_OPTS,
 };

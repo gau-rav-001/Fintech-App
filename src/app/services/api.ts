@@ -147,6 +147,32 @@ export const adminAPI = {
   },
 
   getUserById:   (id: string) => apiFetch(`/admin/users/${id}`),
+
+  getAdvisors: (params?: { page?: number; limit?: number; search?: string; status?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.page)   q.set("page",   String(params.page));
+    if (params?.limit)  q.set("limit",  String(params.limit));
+    if (params?.search) q.set("search", params.search);
+    if (params?.status) q.set("status", params.status);
+    return apiFetch<{
+      advisors: any[];
+      stats: { total: number; pending: number; approved: number; rejected: number; suspended: number };
+      pagination: { page: number; limit: number; total: number; pages: number };
+    }>(`/admin/advisors?${q}`);
+  },
+
+  getAdvisorById: (id: string) =>
+    apiFetch<{ advisor: any }>(`/admin/advisors/${encodeURIComponent(id)}`),
+
+  updateAdvisorApproval: (
+    id: string,
+    data: { status: "approved" | "rejected" | "suspended" | "pending"; rejectionReason?: string; suspensionReason?: string; verifyEmail?: boolean }
+  ) =>
+    apiFetch<{ advisor: any }>(`/admin/advisors/${encodeURIComponent(id)}/approval`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
   getContent:    (page = 1)   => apiFetch(`/admin/content?page=${page}`),
 
   createContent: (data: Record<string, unknown>) =>
@@ -397,6 +423,18 @@ export const advisorAuthAPI = {
       "/advisor/auth/verify-login-otp",
       { method: "POST", body: JSON.stringify({ email, otp }) }
     ),
+
+  forgotPassword: (email: string) =>
+    apiFetch<Record<string, never>>("/advisor/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  resetPassword: (token: string, password: string) =>
+    apiFetch<Record<string, never>>("/advisor/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    }),
 
   me: () => apiFetch<{ advisor: AdvisorProfile }>("/advisor/auth/me"),
 

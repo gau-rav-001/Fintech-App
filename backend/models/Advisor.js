@@ -212,6 +212,30 @@ async function updatePassword(id, newPassword) {
   );
 }
 
+async function setResetToken(email, token, expiresAt) {
+  await db.query(
+    `UPDATE advisors SET reset_token = $1, reset_token_expires_at = $2 WHERE LOWER(email) = LOWER($3)`,
+    [token, expiresAt, email]
+  );
+}
+
+async function findByResetToken(token) {
+  if (!token) return null;
+  const { rows } = await db.query(
+    `SELECT * FROM advisors WHERE reset_token = $1 AND reset_token_expires_at > NOW()`,
+    [token]
+  );
+  if (!rows[0]) return null;
+  return formatAdvisor(rows[0]);
+}
+
+async function clearResetToken(id) {
+  await db.query(
+    `UPDATE advisors SET reset_token = NULL, reset_token_expires_at = NULL WHERE id = $1`,
+    [id]
+  );
+}
+
 async function comparePassword(passwordHash, plain) {
   if (!passwordHash || !plain) return false;
   return bcrypt.compare(plain, passwordHash);
@@ -291,4 +315,7 @@ module.exports = {
   findAll,
   count,
   formatAdvisor,
+  setResetToken,
+  findByResetToken,
+  clearResetToken,
 };

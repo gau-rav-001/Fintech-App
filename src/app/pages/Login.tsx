@@ -8,7 +8,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../auth/AuthContext";
 import { useAdvisorAuth } from "../auth/AdvisorAuthContext";
-import { authAPI } from "../services/api";
+import { authAPI, advisorAuthAPI } from "../services/api";
 import {
   loginWithCredentials as userLogin,
   verifyOTP as userVerifyOTP,
@@ -178,7 +178,6 @@ function ClientLoginForm() {
   const [emailErr, setEmailErr] = useState<string | null>(null);
   const [pwErr, setPwErr] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const [serverOtp, setServerOtp] = useState<string | null>(null);
 
   const [forgotPhase, setForgotPhase] = useState<ForgotPhase>("idle");
   const [forgotEmail, setForgotEmail] = useState("");
@@ -233,11 +232,6 @@ function ClientLoginForm() {
       if (!result.success) {
         setError(result.error ?? "Login failed. Please try again.");
       } else {
-        if (result.previewOtp) {
-          setServerOtp(result.previewOtp);
-        } else if (email.toLowerCase() === "demo@smartfinance.in") {
-          setServerOtp("123456");
-        }
         setSuccess(result.message || `OTP sent to ${email}. Check your inbox.`);
         setTimeout(() => { setSuccess(null); setPhase("otp"); }, 1200);
       }
@@ -352,10 +346,43 @@ function ClientLoginForm() {
             <h2 className="text-3xl font-bold text-foreground mb-2">Sign in</h2>
             <p className="text-muted-foreground mb-8">New here? <Link to="/signup" className="text-primary font-semibold hover:underline">Create an account</Link></p>
             {error && (
-              <div className="flex items-start gap-2 mb-4 p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl">
-                <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                <p className="text-sm text-red-700 dark:text-red-400">{error}</p>
-              </div>
+              <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start justify-between gap-3 mb-4 p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                  <div>
+                    <p className="text-sm font-medium text-red-700 dark:text-red-400">{error}</p>
+                    {(error.toLowerCase().includes("invalid") || error.toLowerCase().includes("password") || error.toLowerCase().includes("credentials")) && (
+                      <p className="text-xs text-red-600/90 dark:text-red-300/90 mt-1">
+                        Incorrect credentials?{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setForgotPhase("enter-email");
+                            setForgotEmail(email);
+                            setError(null);
+                          }}
+                          className="font-semibold underline hover:text-red-800 dark:hover:text-red-200 cursor-pointer"
+                        >
+                          Reset your password
+                        </button>
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {(error.toLowerCase().includes("invalid") || error.toLowerCase().includes("password") || error.toLowerCase().includes("credentials")) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotPhase("enter-email");
+                      setForgotEmail(email);
+                      setError(null);
+                    }}
+                    className="shrink-0 px-2.5 py-1 text-xs font-semibold bg-red-100 hover:bg-red-200 text-red-800 dark:bg-red-900/50 dark:hover:bg-red-900/80 dark:text-red-200 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Reset Password
+                  </button>
+                )}
+              </motion.div>
             )}
             <button onClick={loginWithGoogle} className="w-full flex items-center justify-center gap-3 py-3 border border-border rounded-xl text-sm font-medium text-foreground/80 hover:bg-muted transition-all mb-4">
               <GoogleIcon /> Continue with Google
@@ -469,25 +496,6 @@ function ClientLoginForm() {
             <p className="text-muted-foreground mb-1 text-center">We've sent a 6-digit code to</p>
             <p className="text-center font-semibold text-primary mb-5">{email}</p>
 
-            {(serverOtp || email.toLowerCase() === "demo@smartfinance.in") && (
-              <div className="mb-6 p-3 rounded-xl bg-primary/10 border border-primary/20 text-center">
-                <p className="text-xs text-muted-foreground mb-1.5">Demo / Verification Code</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const code = (serverOtp || "123456").split("");
-                    setOTP(code);
-                    setOtpError(null);
-                  }}
-                  className="inline-flex items-center gap-2 text-sm font-bold text-primary font-mono bg-card px-3.5 py-1.5 rounded-lg border border-primary/30 shadow-xs hover:bg-primary/5 transition-all cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 text-primary" />
-                  <span>{serverOtp || "123456"}</span>
-                  <span className="text-xs font-normal text-muted-foreground">(Click to auto-fill)</span>
-                </button>
-              </div>
-            )}
-
             <form onSubmit={handleOTPSubmit} className="space-y-6">
               <div>
                 <div className="flex gap-3 justify-center" onPaste={handleOTPPaste}>
@@ -547,6 +555,35 @@ function AdvisorLoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
+  const [forgotPhase, setForgotPhase] = useState<ForgotPhase>("idle");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotEmailErr, setForgotEmailErr] = useState<string | null>(null);
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+
+  async function handleForgotSubmit() {
+    const cleanEmail = forgotEmail.trim();
+    const err = validateEmail(cleanEmail);
+    if (err) { setForgotEmailErr(err); return; }
+    setForgotLoading(true);
+    setForgotError(null);
+    try {
+      await advisorAuthAPI.forgotPassword(cleanEmail);
+      setForgotPhase("sent");
+    } catch (err: any) {
+      setForgotError(err.message || "Failed to send reset link. Please try again.");
+    } finally {
+      setForgotLoading(false);
+    }
+  }
+
+  function closeForgot() {
+    setForgotPhase("idle");
+    setForgotEmail("");
+    setForgotEmailErr(null);
+    setForgotError(null);
+  }
+
   const inputClass = "w-full pl-12 pr-4 py-3 border rounded-xl text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all bg-card text-foreground border-border";
 
   async function handleCredentialsSubmit(e: React.FormEvent) {
@@ -604,20 +641,51 @@ function AdvisorLoginForm() {
       </div>
 
       {error && (
-        <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start gap-2.5 mb-5 p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl text-red-800 dark:text-red-400">
-          <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
-          <div className="text-xs leading-relaxed">
-            <p className="font-semibold">{error}</p>
-            {errorCode === "EMAIL_NOT_VERIFIED" && (
-              <p className="mt-1 text-red-700 dark:text-red-400">Need to verify your email? Check your registration confirmation email or contact support.</p>
-            )}
-            {errorCode === "ADVISOR_PENDING" && (
-              <p className="mt-1 text-red-700 dark:text-red-400">Your credentials (SEBI/AMFI) are currently being reviewed by compliance. You will receive an email once approved.</p>
-            )}
-            {errorCode === "ADVISOR_SUSPENDED" && (
-              <p className="mt-1 text-red-700 dark:text-red-400">Please contact platform compliance to resolve the account restriction.</p>
-            )}
+        <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className="flex items-start justify-between gap-3 mb-5 p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl text-red-800 dark:text-red-400">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+            <div className="text-xs leading-relaxed">
+              <p className="font-semibold text-sm">{error}</p>
+              {(error.toLowerCase().includes("invalid") || error.toLowerCase().includes("password") || error.toLowerCase().includes("credentials")) && (
+                <p className="mt-1 text-red-700 dark:text-red-300">
+                  Incorrect credentials?{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotPhase("enter-email");
+                      setForgotEmail(email);
+                      setError(null);
+                    }}
+                    className="font-semibold underline hover:text-red-900 dark:hover:text-red-100 cursor-pointer"
+                  >
+                    Reset advisor password
+                  </button>
+                </p>
+              )}
+              {errorCode === "EMAIL_NOT_VERIFIED" && (
+                <p className="mt-1 text-red-700 dark:text-red-400">Need to verify your email? Check your registration confirmation email or contact support.</p>
+              )}
+              {errorCode === "ADVISOR_PENDING" && (
+                <p className="mt-1 text-red-700 dark:text-red-400">Your credentials (SEBI/AMFI) are currently being reviewed by compliance. You will receive an email once approved.</p>
+              )}
+              {errorCode === "ADVISOR_SUSPENDED" && (
+                <p className="mt-1 text-red-700 dark:text-red-400">Please contact platform compliance to resolve the account restriction.</p>
+              )}
+            </div>
           </div>
+          {(error.toLowerCase().includes("invalid") || error.toLowerCase().includes("password") || error.toLowerCase().includes("credentials")) && (
+            <button
+              type="button"
+              onClick={() => {
+                setForgotPhase("enter-email");
+                setForgotEmail(email);
+                setError(null);
+              }}
+              className="shrink-0 px-2.5 py-1 text-xs font-semibold bg-red-100 hover:bg-red-200 text-red-800 dark:bg-red-900/50 dark:hover:bg-red-900/80 dark:text-red-200 rounded-lg transition-colors cursor-pointer"
+            >
+              Reset Password
+            </button>
+          )}
         </motion.div>
       )}
 
@@ -641,6 +709,60 @@ function AdvisorLoginForm() {
                 </button>
               </div>
             </div>
+            <div className="flex items-center justify-between">
+              <span />
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotPhase("enter-email");
+                  setForgotEmail(email);
+                }}
+                className="text-xs text-primary hover:underline font-medium"
+              >
+                Forgot password?
+              </button>
+            </div>
+            <AnimatePresence>
+              {forgotPhase !== "idle" && (
+                <motion.div key="advisor-forgot-panel" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25 }} className="overflow-hidden">
+                  <div className="p-4 rounded-xl bg-[#f0faf4] dark:bg-primary/10 border border-primary/20">
+                    {forgotPhase === "enter-email" && (
+                      <div>
+                        <p className="text-sm font-semibold text-foreground/90 mb-1">Reset Advisor Password</p>
+                        <p className="text-xs text-muted-foreground mb-3">Enter your professional email and we'll send a secure reset link valid for 15 minutes.</p>
+                        {forgotError && (
+                          <div className="flex items-center gap-2 mb-3 p-2 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-lg">
+                            <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                            <p className="text-xs text-red-600 dark:text-red-400">{forgotError}</p>
+                          </div>
+                        )}
+                        <div className="relative mb-2">
+                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                          <input type="email" value={forgotEmail} onChange={(e) => { setForgotEmail(e.target.value); setForgotEmailErr(null); }} onBlur={() => setForgotEmailErr(validateEmail(forgotEmail))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleForgotSubmit(); } }} placeholder="advisor@advisoryfirm.com" className={`w-full pl-9 pr-3 py-2 text-sm border rounded-lg outline-none transition-all bg-card text-foreground ${forgotEmailErr ? "border-red-400 focus:ring-1 focus:ring-red-300" : "border-border focus:ring-1 focus:ring-primary/40 focus:border-primary"}`} autoComplete="email" />
+                        </div>
+                        {forgotEmailErr && <p className="mb-2 text-xs text-red-500">{forgotEmailErr}</p>}
+                        <div className="flex gap-2 mt-3">
+                          <button type="button" onClick={handleForgotSubmit} disabled={forgotLoading} className="flex-1 py-2 bg-gradient-to-r from-primary to-[#2D7A4E] text-white rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-70 transition-all hover:shadow-md">
+                            {forgotLoading ? <><Spinner /><span className="ml-1 text-white">Sending...</span></> : <>Send Reset Link <ArrowRight className="w-3.5 h-3.5" /></>}
+                          </button>
+                          <button type="button" onClick={closeForgot} className="px-3 py-2 text-sm text-muted-foreground hover:text-foreground border border-border rounded-lg bg-card transition-colors">Cancel</button>
+                        </div>
+                      </div>
+                    )}
+                    {forgotPhase === "sent" && (
+                      <div className="text-center py-2">
+                        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-3">
+                          <CheckCircle className="w-5 h-5 text-primary" />
+                        </div>
+                        <p className="text-sm font-semibold text-foreground/90 mb-1">Check your inbox</p>
+                        <p className="text-xs text-muted-foreground mb-3">If <span className="font-medium text-foreground/80">{forgotEmail}</span> is registered, you'll receive an advisor reset link shortly.</p>
+                        <button type="button" onClick={closeForgot} className="text-xs text-primary hover:underline">Back to sign in</button>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             <button type="submit" disabled={loading} className="w-full py-3.5 bg-gradient-to-r from-primary to-[#2D7A4E] text-white rounded-xl font-semibold hover:shadow-lg transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-60 mt-4">
               {loading ? <><Spinner /><span className="text-white ml-2">Verifying Credentials...</span></> : <>Continue <ArrowRight className="w-4 h-4" /></>}
             </button>

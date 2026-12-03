@@ -459,6 +459,53 @@ async function sendAdvisorRelationshipTerminatedEmail({
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Advisor Approval / Rejection email
+// ─────────────────────────────────────────────────────────────────────────────
+async function sendAdvisorApprovalStatusEmail(toEmail, advisorName = "Advisor", status = "approved", reason = "") {
+  const isApproved = status === "approved";
+  const subject = isApproved
+    ? "SmartFinance Advisor Application Approved"
+    : "Update Regarding Your SmartFinance Advisor Application";
+
+  const messageText = isApproved
+    ? `Hi ${advisorName},\n\nCongratulations! Your SmartFinance Wealth Advisor account has been reviewed and approved by compliance.\n\nYou can now sign in to your advisor portal at: ${process.env.CLIENT_URL}/login (select Financial Advisor).\n\nBest regards,\nSmartFinance Compliance Team`
+    : `Hi ${advisorName},\n\nThank you for applying to the SmartFinance Advisor Network. Following compliance review, your application could not be approved at this time.\n\nReason: ${reason || "Verification requirements not met"}\n\nIf you have questions, please reach out to compliance support.`;
+
+  const html = `
+<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;background:#f7f9fb;padding:32px;border-radius:12px;">
+  <div style="text-align:center;margin-bottom:24px;">
+    <div style="display:inline-block;background:linear-gradient(135deg,#1A5F3D,#3FAF7D);padding:12px 28px;border-radius:10px;">
+      <span style="color:#fff;font-size:20px;font-weight:bold;">SmartFinance</span>
+    </div>
+  </div>
+  <div style="background:#fff;border-radius:12px;padding:32px;border:1px solid #e5e7eb;">
+    <h2 style="color:${isApproved ? "#1A5F3D" : "#b91c1c"};font-size:20px;margin:0 0 12px;">
+      ${isApproved ? "Advisor Account Approved! 🎉" : "Application Status Update"}
+    </h2>
+    <p style="color:#374151;font-size:14px;line-height:1.6;margin:0 0 16px;">
+      Hi <strong>${advisorName}</strong>,
+    </p>
+    <p style="color:#4b5563;font-size:14px;line-height:1.6;margin:0 0 20px;">
+      ${isApproved
+        ? "Congratulations! Your credentials (SEBI/AMFI) have been successfully verified and approved. You can now access your practice dashboard, manage clients, and issue consultations."
+        : `Thank you for your interest in SmartFinance. Your advisor application was reviewed and could not be approved at this time.<br><br><strong>Reason:</strong> ${reason || "Compliance criteria not satisfied."}`
+      }
+    </p>
+    ${isApproved ? `
+    <div style="text-align:center;margin:28px 0;">
+      <a href="${process.env.CLIENT_URL}/login"
+        style="display:inline-block;background:linear-gradient(135deg,#1A5F3D,#2D7A4E);color:#fff;text-decoration:none;padding:14px 36px;border-radius:10px;font-size:15px;font-weight:bold;">
+        Sign In to Advisor Portal
+      </a>
+    </div>` : ""}
+  </div>
+  <p style="color:#9ca3af;font-size:11px;text-align:center;margin-top:16px;">SmartFinance Compliance &amp; Advisor Network</p>
+</div>`;
+
+  await sendMail(toEmail, subject, messageText, html);
+}
+
 module.exports = {
   sendOTPEmail,
   sendAdvisorOTPEmail,
@@ -469,4 +516,5 @@ module.exports = {
   sendAdvisorConnectionAcceptedEmail,
   sendAdvisorConnectionRejectedEmail,
   sendAdvisorRelationshipTerminatedEmail,
+  sendAdvisorApprovalStatusEmail,
 };

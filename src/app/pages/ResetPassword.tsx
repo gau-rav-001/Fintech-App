@@ -58,17 +58,40 @@ export function ResetPassword() {
   const navigate       = useNavigate();
   const token          = searchParams.get("token");
 
-  const [password,   setPassword]   = useState("");
-  const [confirmPw,  setConfirmPw]  = useState("");
-  const [showPw,     setShowPw]     = useState(false);
-  const [showCPw,    setShowCPw]    = useState(false);
-  const [pwErr,      setPwErr]      = useState<string | null>(null);
-  const [confirmErr, setConfirmErr] = useState<string | null>(null);
-  const [loading,    setLoading]    = useState(false);
-  const [error,      setError]      = useState<string | null>(null);
-  const [phase,      setPhase]      = useState<ResetPhase>("form");
+  const [password,      setPassword]      = useState("");
+  const [confirmPw,     setConfirmPw]     = useState("");
+  const [showPw,        setShowPw]        = useState(false);
+  const [showCPw,       setShowCPw]       = useState(false);
+  const [pwErr,         setPwErr]         = useState<string | null>(null);
+  const [confirmErr,    setConfirmErr]    = useState<string | null>(null);
+  const [loading,       setLoading]       = useState(false);
+  const [error,         setError]         = useState<string | null>(null);
+  const [phase,         setPhase]         = useState<ResetPhase>("form");
 
-  // No token — show error immediately
+  const [resendEmail,   setResendEmail]   = useState("");
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendSuccess, setResendSuccess] = useState<string | null>(null);
+  const [resendErr,     setResendErr]     = useState<string | null>(null);
+  const [showResend,    setShowResend]    = useState(false);
+
+  async function handleRequestNewLink(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const cleanEmail = resendEmail.trim();
+    if (!cleanEmail) { setResendErr("Please enter your registered email address."); return; }
+    setResendLoading(true);
+    setResendErr(null);
+    setResendSuccess(null);
+    try {
+      await authAPI.forgotPassword(cleanEmail);
+      setResendSuccess("A fresh reset link has been dispatched to your email (valid for 15 minutes).");
+    } catch (err: any) {
+      setResendErr(err.message || "Failed to send reset link.");
+    } finally {
+      setResendLoading(false);
+    }
+  }
+
+  // No token — show error immediately with direct option to request link
   if (!token) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-[#f0faf4] via-background to-[#e8f5ee] dark:from-background dark:via-background dark:to-background flex items-center justify-center p-6">
@@ -78,13 +101,43 @@ export function ResetPassword() {
           </div>
           <h2 className="text-2xl font-bold text-foreground mb-2">Invalid Reset Link</h2>
           <p className="text-muted-foreground mb-6">
-            This password reset link is invalid or has already been used.
+            This password reset link is invalid or has already been used. You can request a new reset link below.
           </p>
+
+          <div className="p-4 rounded-xl bg-card border border-border shadow-sm mb-5 text-left">
+            <p className="text-xs font-semibold text-foreground mb-2">Request Fresh Reset Link</p>
+            {resendSuccess ? (
+              <div className="flex items-center gap-2 p-3 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900/40 rounded-lg text-xs text-green-700 dark:text-green-400">
+                <CheckCircle className="w-4 h-4 shrink-0" />
+                {resendSuccess}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <input
+                  type="email"
+                  value={resendEmail}
+                  onChange={(e) => { setResendEmail(e.target.value); setResendErr(null); }}
+                  placeholder="Enter your registered email"
+                  className="w-full px-3 py-2 text-sm border rounded-lg bg-card text-foreground outline-none border-border focus:ring-2 focus:ring-primary/30"
+                />
+                {resendErr && <p className="text-xs text-red-500">{resendErr}</p>}
+                <button
+                  type="button"
+                  onClick={handleRequestNewLink}
+                  disabled={resendLoading}
+                  className="w-full py-2 bg-gradient-to-r from-primary to-[#2D7A4E] text-white rounded-lg text-sm font-semibold hover:shadow-md transition-all disabled:opacity-60 cursor-pointer"
+                >
+                  {resendLoading ? "Sending Reset Link..." : "Send Reset Link"}
+                </button>
+              </div>
+            )}
+          </div>
+
           <Link
             to="/login"
-            className="inline-flex items-center gap-2 py-3 px-6 bg-gradient-to-r from-primary to-[#2D7A4E] text-white rounded-xl font-semibold hover:shadow-lg transition-all"
+            className="inline-flex items-center gap-2 py-2.5 px-5 border border-border rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground transition-all"
           >
-            Back to Sign In
+            ← Back to Sign In
           </Link>
         </div>
       </div>
@@ -175,10 +228,67 @@ export function ResetPassword() {
                 {error && (
                   <motion.div
                     initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-                    className="flex items-start gap-2 mb-5 p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl"
+                    className="mb-5 p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/40 rounded-xl"
                   >
-                    <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-                    <p className="text-sm text-red-700 dark:text-red-400">{error}</p>
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2">
+                        <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
+                        <div className="text-xs">
+                          <p className="text-sm font-semibold text-red-700 dark:text-red-400">{error}</p>
+                          <p className="text-red-600/90 dark:text-red-300/90 mt-1">
+                            Link expired or invalid? You can request a new reset link below.
+                          </p>
+                        </div>
+                      </div>
+                      {!showResend && (
+                        <button
+                          type="button"
+                          onClick={() => setShowResend(true)}
+                          className="shrink-0 px-2.5 py-1 text-xs font-semibold bg-red-100 hover:bg-red-200 text-red-800 dark:bg-red-900/50 dark:hover:bg-red-900/80 dark:text-red-200 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Request New Link
+                        </button>
+                      )}
+                    </div>
+
+                    {showResend && (
+                      <div className="mt-3 pt-3 border-t border-red-200 dark:border-red-900/40">
+                        {resendSuccess ? (
+                          <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 font-medium">
+                            <CheckCircle className="w-4 h-4 text-green-600 shrink-0" />
+                            {resendSuccess}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            <input
+                              type="email"
+                              value={resendEmail}
+                              onChange={(e) => { setResendEmail(e.target.value); setResendErr(null); }}
+                              placeholder="Enter your registered email"
+                              className="w-full px-3 py-2 text-xs border rounded-lg bg-card text-foreground outline-none border-border focus:ring-1 focus:ring-primary"
+                            />
+                            {resendErr && <p className="text-xs text-red-600">{resendErr}</p>}
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={handleRequestNewLink}
+                                disabled={resendLoading}
+                                className="flex-1 py-1.5 px-3 bg-primary text-white rounded-lg text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                              >
+                                {resendLoading ? "Sending..." : "Send New Reset Link"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setShowResend(false)}
+                                className="py-1.5 px-3 border border-border rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </motion.div>
                 )}
 

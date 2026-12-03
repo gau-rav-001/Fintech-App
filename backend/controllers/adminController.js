@@ -1,12 +1,14 @@
 // backend/controllers/adminController.js
-const Admin   = require("../models/Admin");
-const User    = require("../models/User");
-const Content = require("../models/Content");
-const db      = require("../config/db");
+const Admin    = require("../models/Admin");
+const User     = require("../models/User");
+const Advisor  = require("../models/Advisor");
+const Content  = require("../models/Content");
+const AuditLog = require("../models/AuditLog");
+const db       = require("../config/db");
 const { signToken, buildPayload } = require("../utils/jwt");
 const { generateOTP, saveOTP, verifyOTP } = require("../utils/otp");
-const { sendOTPEmail }                    = require("../utils/email");
-const { ok, fail }                        = require("../utils/response");
+const { sendOTPEmail, sendAdvisorApprovalStatusEmail } = require("../utils/email");
+const { ok, fail } = require("../utils/response");
 
 // ── Admin session cookie ──────────────────────────────────────────────────────
 const ADMIN_COOKIE = "sf_admin_token";
@@ -142,30 +144,173 @@ const getUserById = async (req, res) => {
 // ── GET /api/admin/stats ──────────────────────────────────────────────────────
 const getPlatformStats = async (req, res) => {
   try {
-    const { rows } = await db.query(`
-      SELECT
-        COUNT(*)                                                         AS total_users,
-        COUNT(*) FILTER (WHERE is_profile_complete = TRUE)              AS completed_profiles,
-        COUNT(*) FILTER (WHERE provider = 'google')                     AS google_users,
-        COUNT(*) FILTER (WHERE provider = 'email')                      AS email_users,
-        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days') AS new_this_week
-      FROM users
-    `);
-    const s = rows[0];
-    const total     = parseInt(s.total_users);
-    const completed = parseInt(s.completed_profiles);
+    const [userResult, advisorResult] = await Promise.all([
+      db.query(`
+        SELECT
+          COUNT(*)                                                         AS total_users,
+          COUNT(*) FILTER (WHERE is_profile_complete = TRUE)              AS completed_profiles,
+          COUNT(*) FILTER (WHERE provider = 'google')                     AS google_users,
+          COUNT(*) FILTER (WHERE provider = 'email')                      AS email_users,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days') AS new_this_week
+        FROM users
+      `),
+      db.query(`
+        SELECT
+          COUNT(*)                                               AS total_advisors,
+          COUNT(*) FILTER (WHERE approval_status = 'pending')   AS pending_advisors,
+          COUNT(*) FILTER (WHERE approval_status = 'approved')  AS approved_advisors,
+          COUNT(*) FILTER (WHERE approval_status = 'rejected')  AS rejected_advisors,
+          COUNT(*) FILTER (WHERE approval_status = 'suspended') AS suspended_advisors
+        FROM advisors
+      `),
+    ]);
+
+    const s = userResult.rows[0];
+    const a = advisorResult.rows[0];
+    const total     = parseInt(s.total_users, 10) || 0;
+    const completed = parseInt(s.completed_profiles, 10) || 0;
+
     return ok(res, {
       totalUsers:         total,
       completedProfiles:  completed,
       incompleteProfiles: total - completed,
-      googleUsers:        parseInt(s.google_users),
-      emailUsers:         parseInt(s.email_users),
-      newThisWeek:        parseInt(s.new_this_week),
+      googleUsers:        parseInt(s.google_users, 10) || 0,
+      emailUsers:         parseInt(s.email_users, 10) || 0,
+      newThisWeek:        parseInt(s.new_this_week, 10) || 0,
       completionRate:     total > 0 ? Math.round((completed / total) * 100) : 0,
+
+      // Advisor stats
+      totalAdvisors:      parseInt(a.total_advisors, 10) || 0,
+      pendingAdvisors:    parseInt(a.pending_advisors, 10) || 0,
+      approvedAdvisors:   parseInt(a.approved_advisors, 10) || 0,
+      rejectedAdvisors:   parseInt(a.rejected_advisors, 10) || 0,
+      suspendedAdvisors:  parseInt(a.suspended_advisors, 10) || 0,
     });
   } catch (err) {
     console.error("getPlatformStats:", err);
     return fail(res, "Failed to fetch stats.", 500);
+  }
+};
+
+// ── GET /api/admin/advisors ───────────────────────────────────────────────────
+const getAllAdvisors = async (req, res) => {
+  try {
+    const { page = 1, search = "", status, firmName } = req.query;
+    const limit = Math.min(parseInt(req.query.limit) || 20, 100);
+
+    const [{ advisors, total }, counts] = await Promise.all([
+      Advisor.findAll({
+        page: parseInt(page),
+        limit,
+        search,
+        status: status && status !== "all" ? status : undefined,
+        firmName,
+      }),
+      db.query(`
+        SELECT
+          COUNT(*)                                               AS total,
+          COUNT(*) FILTER (WHERE approval_status = 'pending')   AS pending,
+          COUNT(*) FILTER (WHERE approval_status = 'approved')  AS approved,
+          COUNT(*) FILTER (WHERE approval_status = 'rejected')  AS rejected,
+          COUNT(*) FILTER (WHERE approval_status = 'suspended') AS suspended
+        FROM advisors
+      `),
+    ]);
+
+    const c = counts.rows[0];
+    return ok(res, {
+      advisors,
+      stats: {
+        total:     parseInt(c.total, 10) || 0,
+        pending:   parseInt(c.pending, 10) || 0,
+        approved:  parseInt(c.approved, 10) || 0,
+        rejected:  parseInt(c.rejected, 10) || 0,
+        suspended: parseInt(c.suspended, 10) || 0,
+      },
+      pagination: {
+        page: parseInt(page),
+        limit,
+        total,
+        pages: Math.ceil(total / limit) || 1,
+      },
+    });
+  } catch (err) {
+    console.error("getAllAdvisors:", err);
+    return fail(res, "Failed to fetch advisors.", 500);
+  }
+};
+
+// ── GET /api/admin/advisors/:id ───────────────────────────────────────────────
+const getAdvisorById = async (req, res) => {
+  try {
+    const advisor = await Advisor.findById(req.params.id);
+    if (!advisor) return fail(res, "Advisor not found.", 404);
+    return ok(res, { advisor });
+  } catch (err) {
+    console.error("getAdvisorById:", err);
+    if (err.code === "22P02") return fail(res, "Invalid advisor ID format.", 400);
+    return fail(res, "Failed to fetch advisor.", 500);
+  }
+};
+
+// ── PUT /api/admin/advisors/:id/approval ──────────────────────────────────────
+const updateAdvisorApproval = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, rejectionReason = "", suspensionReason = "", verifyEmail = true } = req.body;
+
+    const validStatuses = ["approved", "rejected", "suspended", "pending"];
+    if (!validStatuses.includes(status)) {
+      return fail(res, `Invalid approval status. Must be one of: ${validStatuses.join(", ")}`, 400);
+    }
+
+    const advisor = await Advisor.findById(id);
+    if (!advisor) {
+      return fail(res, "Advisor not found.", 404);
+    }
+
+    const updated = await Advisor.updateApprovalStatus(id, {
+      approvalStatus: status,
+      rejectionReason: status === "rejected" ? (rejectionReason || "Credentials could not be verified by compliance.") : "",
+      suspensionReason: status === "suspended" ? (suspensionReason || "Account suspended by platform compliance.") : "",
+      approvedBy: req.user ? req.user.id : null,
+      approvedAt: status === "approved" ? new Date() : null,
+    });
+
+    if (status === "approved" && verifyEmail) {
+      await Advisor.verifyAdvisorEmail(id);
+      updated.isEmailVerified = true;
+    }
+
+    // Record audit log (non-blocking)
+    AuditLog.create({
+      actorType:    "admin",
+      actorId:      req.user ? req.user.id : "00000000-0000-0000-0000-000000000000",
+      action:       `ADVISOR_${status.toUpperCase()}`,
+      resourceType: "advisor",
+      resourceId:   id,
+      details: {
+        advisorEmail: advisor.email,
+        previousStatus: advisor.approvalStatus,
+        newStatus: status,
+        rejectionReason,
+        suspensionReason,
+      },
+      ipAddress:    req.ip || "",
+      userAgent:    req.headers["user-agent"] || "",
+    }).catch(err => console.warn("Audit log warning (advisor approval):", err.message));
+
+    // Send email notification (non-blocking)
+    if (status === "approved" || status === "rejected") {
+      sendAdvisorApprovalStatusEmail(advisor.email, advisor.fullName, status, rejectionReason)
+        .catch(err => console.warn("Advisor approval email warning:", err.message));
+    }
+
+    const actionText = status === "approved" ? "approved" : status === "rejected" ? "rejected" : status;
+    return ok(res, { advisor: updated }, `Advisor application successfully ${actionText}.`);
+  } catch (err) {
+    console.error("updateAdvisorApproval:", err);
+    return fail(res, "Failed to update advisor approval status.", 500);
   }
 };
 
@@ -229,6 +374,7 @@ const getPublicContent = async (req, res) => {
 module.exports = {
   adminLogin, adminVerifyOTP, adminLogout, getAdminMe,
   getAllUsers, getUserById, getPlatformStats,
+  getAllAdvisors, getAdvisorById, updateAdvisorApproval,
   createContent, updateContent, deleteContent, getAllContent, getPublicContent,
   ADMIN_COOKIE,
 };

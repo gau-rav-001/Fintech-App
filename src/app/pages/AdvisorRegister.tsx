@@ -162,8 +162,8 @@ export function AdvisorRegister() {
     setError(null);
 
     // Client-side validations
-    if (!fullName.trim()) {
-      setError("Full name is required.");
+    if (!fullName.trim() || fullName.trim().length < 2 || !/^[\p{L}\p{M}][\p{L}\p{M}\p{Zs}.'’-]*$/u.test(fullName.trim())) {
+      setError("Full name must contain only letters, spaces, hyphens, and apostrophes (2-100 characters).");
       return;
     }
     if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) {

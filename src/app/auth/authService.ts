@@ -85,7 +85,6 @@ export interface LoginResult {
   error?:       string;
   requiresOTP?: boolean;
   user?:        AuthUser;
-  previewOtp?:  string;
   message?:     string;
 }
 
@@ -99,7 +98,6 @@ export async function loginWithCredentials(
     return {
       success: true,
       requiresOTP: true,
-      previewOtp: res.data?.previewOtp,
       message: res.message,
     };
   } catch (err: any) {

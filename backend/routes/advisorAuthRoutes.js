@@ -12,6 +12,8 @@ const {
   verifyLoginOTP,
   getMe,
   logout,
+  forgotPassword,
+  resetPassword,
 } = require("../controllers/advisorAuthController");
 
 // ── Rate limiters ─────────────────────────────────────────────────────────────
@@ -140,6 +142,15 @@ router.post("/verify-otp", verifyOtpRules, validate, verifyOTPHandler);
 router.post("/resend-otp", otpLimiter, resendOtpRules, validate, resendOTP);
 router.post("/login", loginLimiter, loginRules, validate, login);
 router.post("/verify-login-otp", verifyLoginOtpRules, validate, verifyLoginOTP);
+router.post("/forgot-password", resendOtpRules, validate, forgotPassword);
+router.post("/reset-password", [
+  body("token").notEmpty().withMessage("Reset token is required."),
+  body("password")
+    .isLength({ min: 8 }).withMessage("Password must be at least 8 characters.")
+    .matches(/[A-Z]/).withMessage("Password must contain at least one uppercase letter.")
+    .matches(/[0-9]/).withMessage("Password must contain at least one number.")
+    .matches(/[^A-Za-z0-9]/).withMessage("Password must contain at least one special character."),
+], validate, resetPassword);
 router.get("/me", requireAdvisorSession, getMe);
 router.post("/logout", requireAdvisorSession, logout);
 

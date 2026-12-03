@@ -6,6 +6,7 @@ const { authenticate, requireAdmin } = require("../middleware/auth");
 const {
   adminLogin, adminVerifyOTP, adminLogout, getAdminMe,
   getAllUsers, getUserById, getPlatformStats,
+  getAllAdvisors, getAdvisorById, updateAdvisorApproval,
   createContent, updateContent, deleteContent, getAllContent,
 } = require("../controllers/adminController");
 
@@ -37,6 +38,21 @@ router.get("/users", getAllUsers);
 router.get("/users/:id", [
   param("id").isUUID().withMessage("Invalid user ID."),
 ], validate, getUserById);
+
+// Advisors Management
+router.get("/advisors", getAllAdvisors);
+
+router.get("/advisors/:id", [
+  param("id").isUUID().withMessage("Invalid advisor ID."),
+], validate, getAdvisorById);
+
+router.put("/advisors/:id/approval", [
+  param("id").isUUID().withMessage("Invalid advisor ID."),
+  body("status").isIn(["approved", "rejected", "suspended", "pending"]).withMessage("Invalid status."),
+  body("rejectionReason").optional().isString().isLength({ max: 1000 }),
+  body("suspensionReason").optional().isString().isLength({ max: 1000 }),
+  body("verifyEmail").optional().isBoolean(),
+], validate, updateAdvisorApproval);
 
 // Content
 router.get("/content", getAllContent);
