@@ -54,7 +54,7 @@ const login = async (req, res) => {
 
     const user = await User.findByEmailWithPassword(email);
 
-    if (!user || !user.passwordHash) {
+    if (!user || (!user.passwordHash && user.provider !== "email")) {
       await bcrypt.compare(password, "$2b$12$dummyhashtopreventtimingattack00000000000000000");
       lockout.record(email);
       return fail(res, "Invalid email or password.", 401);
@@ -66,7 +66,8 @@ const login = async (req, res) => {
     }
 
     lockout.clear(email);
-    const isDemo = email.toLowerCase() === "demo@smartfinance.in";
+    const isProduction = process.env.NODE_ENV === "production";
+    const isDemo = !isProduction && email.toLowerCase() === "demo@smartfinance.in";
     const otp = isDemo ? "123456" : generateOTP();
     await saveOTP(email, otp);
     let emailSent = false;
@@ -75,6 +76,7 @@ const login = async (req, res) => {
       emailSent = true;
     } catch (e) {
       console.warn("⚠️ [Email Delivery Failed]:", e.message);
+      if (isProduction) return fail(res, "OTP delivery is temporarily unavailable. Please try again.", 503);
     }
 
     const payload = {

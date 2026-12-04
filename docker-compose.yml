@@ -80,6 +80,10 @@ services:
   frontend:
     build: .
     restart: unless-stopped
+    environment:
+      PORT: 80
+      BACKEND_HOST: backend
+      BACKEND_PORT: 5000
     depends_on:
       backend: {condition: service_healthy}
     ports:

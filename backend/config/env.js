@@ -29,7 +29,7 @@ function validateProduction(env = process.env) {
   } catch {
     missing.push("CLIENT_URL");
   }
-  if (env.COOKIE_SECURE === "false") missing.push("COOKIE_SECURE");
+  if (env.COOKIE_SECURE !== "true") missing.push("COOKIE_SECURE=true");
   if (env.EMAIL_MODE === "mock" || (!env.RESEND_API_KEY && !(env.EMAIL_HOST && env.EMAIL_USER && env.EMAIL_PASS))) missing.push("email delivery credentials");
   if (!env.EMAIL_FROM) missing.push("EMAIL_FROM");
   if (missing.length) {

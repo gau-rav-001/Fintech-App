@@ -9,6 +9,7 @@
 !public/
 !public/**
 !nginx.conf
+!nginx-runtime.envsh
 **/.env*
 **/*.sql
 **/*.bak

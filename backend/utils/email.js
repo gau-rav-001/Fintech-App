@@ -23,23 +23,12 @@ async function getEtherealTransporter() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PROD — Resend via SMTP bridge
+// Production email delivery
 // ─────────────────────────────────────────────────────────────────────────────
 let _prodTransporter = null;
 
 function getProdTransporter() {
   if (_prodTransporter) return _prodTransporter;
-
-  if (process.env.RESEND_API_KEY) {
-    _prodTransporter = nodemailer.createTransport({
-      host:   "smtp.resend.com",
-      port:   465,
-      secure: true,
-      auth: { user: "resend", pass: process.env.RESEND_API_KEY },
-    });
-    console.log("✅ Email: using Resend (SMTP bridge)");
-    return _prodTransporter;
-  }
 
   _prodTransporter = nodemailer.createTransport({
     host:   process.env.EMAIL_HOST   || "smtp.gmail.com",
@@ -57,6 +46,22 @@ function getProdTransporter() {
   return _prodTransporter;
 }
 
+async function sendWithResend({ from, to, subject, text, html }) {
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ from, to: [to], subject, text, html }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`Resend delivery failed (HTTP ${response.status})`);
+  const { id } = await response.json();
+  if (!id) throw new Error("Resend did not return a message ID");
+  return { messageId: id };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared send helper
 // ─────────────────────────────────────────────────────────────────────────────
@@ -68,8 +73,9 @@ async function sendMail(to, subject, text, html) {
 
   if (!isMock) {
     try {
-      const transport = getProdTransporter();
-      return await transport.sendMail({ from, to, subject, text, html });
+      const message = { from, to, subject, text, html };
+      if (process.env.RESEND_API_KEY) return await sendWithResend(message);
+      return await getProdTransporter().sendMail(message);
     } catch (err) {
       if (process.env.NODE_ENV === "production") throw err;
       console.warn(`⚠️  Real email delivery failed in dev (${err.message}). Falling back to dev console/Ethereal.`);
